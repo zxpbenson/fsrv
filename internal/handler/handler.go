@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -52,8 +53,9 @@ func (h *Handler) renderTemplate(w http.ResponseWriter, name string, param *Page
 	}
 }
 
-// renderInfo renders an info page with messages
-func (h *Handler) renderInfo(w http.ResponseWriter, msgs ...string) {
+// renderInfo renders an info page with the given HTTP status code and messages
+func (h *Handler) renderInfo(w http.ResponseWriter, statusCode int, msgs ...string) {
+	w.WriteHeader(statusCode)
 	param := &PageParam{
 		Title: "FSrv Info",
 		Msgs:  msgs,
@@ -64,10 +66,25 @@ func (h *Handler) renderInfo(w http.ResponseWriter, msgs ...string) {
 // checkMethod checks if the request method matches the expected method
 func (h *Handler) checkMethod(w http.ResponseWriter, r *http.Request, method string) bool {
 	if r.Method != method {
-		h.renderInfo(w, fmt.Sprintf("HTTP Method should be '%s'", method))
+		w.Header().Set("Allow", method)
+		h.renderInfo(w, http.StatusMethodNotAllowed, fmt.Sprintf("HTTP Method should be '%s'", method))
 		return false
 	}
 	return true
+}
+
+// statusFromError returns the appropriate HTTP status code for a service error.
+func statusFromError(err error) int {
+	switch {
+	case errors.Is(err, service.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, service.ErrConflict):
+		return http.StatusConflict
+	case errors.Is(err, service.ErrInvalidPath):
+		return http.StatusBadRequest
+	default:
+		return http.StatusInternalServerError
+	}
 }
 
 // UploadPage renders the upload page
@@ -97,7 +114,12 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		h.renderInfo(w, "No file selected for upload or file is too large")
+		status := http.StatusBadRequest
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		h.renderInfo(w, status, "No file selected for upload or file is too large")
 		log.Printf("Failed to upload file: %v", err)
 		return
 	}
@@ -105,14 +127,14 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 
 	size, err := h.svc.UploadFile(header.Filename, file)
 	if err != nil {
-		h.renderInfo(w, "File upload failed!", err.Error())
+		h.renderInfo(w, statusFromError(err), "File upload failed!", err.Error())
 		log.Printf("Failed to upload file: %v", err)
 		return
 	}
 
 	humanSize := util.HumanReadableSize(size)
 	currentTime := service.GetCurrentTime()
-	h.renderInfo(w,
+	h.renderInfo(w, http.StatusOK,
 		"Uploaded file successfully!",
 		fmt.Sprintf("Uploaded file: %s", header.Filename),
 		fmt.Sprintf("Size: %s", humanSize),
@@ -127,7 +149,7 @@ func (h *Handler) ListFiles(w http.ResponseWriter, r *http.Request) {
 
 	files, err := h.svc.ListFiles()
 	if err != nil {
-		h.renderInfo(w, fmt.Sprintf("Failed to list files: %v", err))
+		h.renderInfo(w, statusFromError(err), fmt.Sprintf("Failed to list files: %v", err))
 		return
 	}
 
@@ -148,12 +170,12 @@ func (h *Handler) DeleteFile(w http.ResponseWriter, r *http.Request) {
 
 	filename := r.URL.Query().Get("file")
 	if err := h.svc.DeleteFile(filename); err != nil {
-		h.renderInfo(w, err.Error())
+		h.renderInfo(w, statusFromError(err), err.Error())
 		return
 	}
 
 	log.Printf("Deleted file successfully: %s", filename)
-	h.renderInfo(w, fmt.Sprintf("Deleted file successfully: '%s'", filename))
+	h.renderInfo(w, http.StatusOK, fmt.Sprintf("Deleted file successfully: '%s'", filename))
 }
 
 // DownloadFile handles file download
@@ -167,7 +189,7 @@ func (h *Handler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 	// Open file safely using service
 	file, err := h.svc.OpenFile(filename)
 	if err != nil {
-		h.renderInfo(w, err.Error())
+		h.renderInfo(w, statusFromError(err), err.Error())
 		return
 	}
 	defer file.Close()
@@ -175,7 +197,7 @@ func (h *Handler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 	// Get file info for ServeContent
 	fileInfo, err := file.Stat()
 	if err != nil {
-		h.renderInfo(w, "Failed to get file info: "+err.Error())
+		h.renderInfo(w, http.StatusInternalServerError, "Failed to get file info: "+err.Error())
 		return
 	}
 

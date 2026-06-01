@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -164,6 +165,9 @@ func TestService_UploadFile_AlreadyExists(t *testing.T) {
 	if err == nil {
 		t.Error("UploadFile() should return error when file already exists")
 	}
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("UploadFile() error should wrap ErrConflict, got: %v", err)
+	}
 }
 
 func TestService_UploadFile_PathTraversal(t *testing.T) {
@@ -217,6 +221,9 @@ func TestService_DeleteFile_NotExists(t *testing.T) {
 	if err == nil {
 		t.Error("DeleteFile() should return error when file does not exist")
 	}
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("DeleteFile() error should wrap ErrNotFound, got: %v", err)
+	}
 }
 
 func TestService_DeleteFile_Directory(t *testing.T) {
@@ -233,6 +240,9 @@ func TestService_DeleteFile_Directory(t *testing.T) {
 	err := svc.DeleteFile(dirname)
 	if err == nil {
 		t.Error("DeleteFile() should return error when trying to delete a directory")
+	}
+	if !errors.Is(err, ErrInvalidPath) {
+		t.Errorf("DeleteFile() error should wrap ErrInvalidPath, got: %v", err)
 	}
 }
 
@@ -273,6 +283,9 @@ func TestService_OpenFile_NotExists(t *testing.T) {
 	if err == nil {
 		t.Error("OpenFile() should return error when file does not exist")
 	}
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("OpenFile() error should wrap ErrNotFound, got: %v", err)
+	}
 }
 
 func TestService_OpenFile_Directory(t *testing.T) {
@@ -288,6 +301,9 @@ func TestService_OpenFile_Directory(t *testing.T) {
 	_, err := svc.OpenFile(dirname)
 	if err == nil {
 		t.Error("OpenFile() should return error when path is a directory")
+	}
+	if !errors.Is(err, ErrInvalidPath) {
+		t.Errorf("OpenFile() error should wrap ErrInvalidPath, got: %v", err)
 	}
 }
 

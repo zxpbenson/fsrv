@@ -11,6 +11,7 @@ A simple HTTP file server written in Go that allows you to upload, download, lis
 - 📊 Human-readable file sizes
 - 🔒 Safe filename handling
 - 💾 Support for large file uploads (configurable)
+- 🎯 Proper HTTP status codes for both browser and curl users
 
 ## Project Structure
 
@@ -27,6 +28,7 @@ fsrv/
 │   │   ├── handler.go
 │   │   └── handler_test.go
 │   ├── service/                 # Business logic layer
+│   │   ├── errors.go
 │   │   ├── service.go
 │   │   └── service_test.go
 │   └── util/                    # Utility functions
@@ -117,6 +119,35 @@ Start server with max file size of 8GB:
 - `POST /upload`: Upload a file
 - `GET /download?file=<filename>`: Download a file
 - `GET /del?file=<filename>`: Delete a file (if enabled)
+
+### HTTP Status Codes
+
+FSrv is designed to serve both **browser users** (who see HTML pages) and **curl/script users** (who rely on HTTP status codes to determine success or failure). All endpoints return proper HTTP status codes:
+
+| Status Code | Meaning | Example |
+|-------------|---------|---------|
+| 200 | Success | File uploaded/downloaded/deleted/listed successfully |
+| 400 | Bad Request | Attempted to download/delete a directory |
+| 404 | Not Found | File does not exist |
+| 405 | Method Not Allowed | Used POST on a GET endpoint (or vice versa) |
+| 409 | Conflict | Uploaded a file that already exists |
+| 413 | Request Entity Too Large | File exceeds the configured max size |
+| 500 | Internal Server Error | Server-side I/O failure |
+
+This makes it easy for curl users to check results programmatically:
+
+```bash
+# Upload and check status
+HTTP_CODE=$(curl -s -o /dev/null -w '%{http_code}' -F 'file=@test.txt' http://localhost:8080/upload)
+if [ "$HTTP_CODE" -eq 200 ]; then
+  echo "Upload succeeded"
+elif [ "$HTTP_CODE" -eq 409 ]; then
+  echo "File already exists"
+fi
+
+# Download with error handling
+curl -f -o 'file.txt' 'http://localhost:8080/download?file=file.txt' || echo "Download failed"
+```
 
 ## Upload Files
 

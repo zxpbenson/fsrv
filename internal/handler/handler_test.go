@@ -138,8 +138,8 @@ func TestHandler_UploadPage_WrongMethod(t *testing.T) {
 
 	h.UploadPage(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("UploadPage() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("UploadPage() status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
 	}
 
 	body := html.UnescapeString(w.Body.String())
@@ -193,8 +193,8 @@ func TestHandler_UploadFile_NoFile(t *testing.T) {
 
 	h.UploadFile(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("UploadFile() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("UploadFile() status = %d, want %d", w.Code, http.StatusBadRequest)
 	}
 
 	body := w.Body.String()
@@ -212,8 +212,8 @@ func TestHandler_UploadFile_WrongMethod(t *testing.T) {
 
 	h.UploadFile(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("UploadFile() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("UploadFile() status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
 	}
 
 	body := html.UnescapeString(w.Body.String())
@@ -278,8 +278,8 @@ func TestHandler_ListFiles_WrongMethod(t *testing.T) {
 
 	h.ListFiles(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("ListFiles() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("ListFiles() status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
 	}
 
 	body := html.UnescapeString(w.Body.String())
@@ -328,8 +328,8 @@ func TestHandler_DeleteFile_NotExists(t *testing.T) {
 
 	h.DeleteFile(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("DeleteFile() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("DeleteFile() status = %d, want %d", w.Code, http.StatusNotFound)
 	}
 
 	body := html.UnescapeString(w.Body.String())
@@ -347,8 +347,8 @@ func TestHandler_DeleteFile_WrongMethod(t *testing.T) {
 
 	h.DeleteFile(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("DeleteFile() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("DeleteFile() status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
 	}
 
 	body := html.UnescapeString(w.Body.String())
@@ -406,8 +406,8 @@ func TestHandler_DownloadFile_NotExists(t *testing.T) {
 
 	h.DownloadFile(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("DownloadFile() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("DownloadFile() status = %d, want %d", w.Code, http.StatusNotFound)
 	}
 
 	body := html.UnescapeString(w.Body.String())
@@ -425,8 +425,8 @@ func TestHandler_DownloadFile_WrongMethod(t *testing.T) {
 
 	h.DownloadFile(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("DownloadFile() status = %d, want %d", w.Code, http.StatusOK)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("DownloadFile() status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
 	}
 
 	body := html.UnescapeString(w.Body.String())

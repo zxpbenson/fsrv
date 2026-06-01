@@ -83,7 +83,7 @@ func (s *Service) UploadFile(filename string, src io.Reader) (int64, error) {
 
 	// Check if file already exists
 	if _, err := os.Stat(fullPath); err == nil {
-		return 0, fmt.Errorf("file already exists: '%s'", safeFilename)
+		return 0, &ServiceError{Msg: fmt.Sprintf("file already exists: '%s'", safeFilename), Sentinel: ErrConflict}
 	}
 
 	// Create destination file
@@ -114,7 +114,7 @@ func (s *Service) DeleteFile(filename string) error {
 	// Check if file exists
 	info, err := os.Stat(filePath)
 	if os.IsNotExist(err) {
-		return fmt.Errorf("file does not exist: '%s'", safeFilename)
+		return &ServiceError{Msg: fmt.Sprintf("file does not exist: '%s'", safeFilename), Sentinel: ErrNotFound}
 	}
 	if err != nil {
 		return fmt.Errorf("failed to check file: %w", err)
@@ -122,7 +122,7 @@ func (s *Service) DeleteFile(filename string) error {
 
 	// Cannot delete directories
 	if info.IsDir() {
-		return fmt.Errorf("cannot delete directory: '%s'", safeFilename)
+		return &ServiceError{Msg: fmt.Sprintf("cannot delete directory: '%s'", safeFilename), Sentinel: ErrInvalidPath}
 	}
 
 	// Delete file
@@ -156,7 +156,7 @@ func (s *Service) OpenFile(filename string) (*os.File, error) {
 	// Check if file exists
 	info, err := os.Stat(filePath)
 	if os.IsNotExist(err) {
-		return nil, fmt.Errorf("file does not exist: '%s'", safeFilename)
+		return nil, &ServiceError{Msg: fmt.Sprintf("file does not exist: '%s'", safeFilename), Sentinel: ErrNotFound}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to check file: %w", err)
@@ -164,7 +164,7 @@ func (s *Service) OpenFile(filename string) (*os.File, error) {
 
 	// Cannot download directories
 	if info.IsDir() {
-		return nil, fmt.Errorf("cannot download directory: '%s'", safeFilename)
+		return nil, &ServiceError{Msg: fmt.Sprintf("cannot download directory: '%s'", safeFilename), Sentinel: ErrInvalidPath}
 	}
 
 	// Open the file while holding the read lock
