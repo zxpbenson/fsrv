@@ -238,10 +238,13 @@ make clean
 
 ### Cross Compilation
 
-Build for multiple platforms (Linux/Windows/macOS) at once:
-
 ```bash
+# Build all platforms (Linux/Windows/macOS)
 make cross-compile
+
+# Build for a specific platform
+make cross-compile GOOS=linux GOARCH=arm64
+make cross-compile GOOS=windows GOARCH=amd64
 ```
 
 ## Architecture

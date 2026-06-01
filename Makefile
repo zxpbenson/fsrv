@@ -33,14 +33,22 @@ build:
 	@echo "Build complete: $(BUILD_DIR)/$(BINARY_NAME)"
 
 ## cross-compile: Build for multiple platforms
+# Usage:
+#   make cross-compile                          # Build all platforms
+#   make cross-compile GOOS=linux GOARCH=arm64  # Build specific platform
 # Available options for GOOS and GOARCH:
 #   Linux:   GOOS=linux   GOARCH=amd64, arm64, 386, arm, mips...
 #   Windows: GOOS=windows GOARCH=amd64, 386, arm...
 #   macOS:   GOOS=darwin  GOARCH=amd64, arm64
 #   FreeBSD: GOOS=freebsd GOARCH=amd64, 386, arm...
 cross-compile:
-	@echo "Cross compiling..."
 	@mkdir -p $(BUILD_DIR)
+ifdef GOOS
+	$(eval EXT=$(if $(filter windows,$(GOOS)),.exe,))
+	@echo "  > Building for $(GOOS) ($(GOARCH))..."
+	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GOBUILD) -o $(BUILD_DIR)/$(BINARY_NAME)-$(GOOS)-$(GOARCH)$(EXT) $(MAIN_PATH)
+else
+	@echo "Cross compiling all platforms..."
 	@echo "  > Building for Linux (amd64)..."
 	GOOS=linux GOARCH=amd64 $(GOBUILD) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-amd64 $(MAIN_PATH)
 	@echo "  > Building for Linux (arm64)..."
@@ -51,6 +59,7 @@ cross-compile:
 	GOOS=darwin GOARCH=amd64 $(GOBUILD) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-amd64 $(MAIN_PATH)
 	@echo "  > Building for macOS (arm64)..."
 	GOOS=darwin GOARCH=arm64 $(GOBUILD) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-arm64 $(MAIN_PATH)
+endif
 	@echo "Cross compilation complete. Artifacts in $(BUILD_DIR)/"
 
 ## clean: Clean build artifacts
