@@ -85,10 +85,10 @@ go install github.com/zxpbenson/fsrv/cmd/fsrv@latest
 
 Options:
 - `-p <port>`: Specify the port to listen on (default: 8080)
-- `-d`: Enable delete file by UI (default: false)
+- `-d`: Enable file deletion (default: false). Without it `DELETE /del` returns 403 and the UI hides the button
 - `-s <directory>`: Specify the directory to store files (default: ./store)
 - `-n <hostname>`: Specify the server name (default: system hostname)
-- `-m <size>`: Max file size to upload in bits (default: 32, which means 1<<32 = 4GB)
+- `-m <size>`: Max file size to upload, as a power of 2 (default: 32, which means 1<<32 = 4GB). Must be in 0..62
 
 ### Examples
 
@@ -118,7 +118,7 @@ Start server with max file size of 8GB:
 - `GET /toUpload`: Show upload page
 - `POST /upload`: Upload a file
 - `GET /download?file=<filename>`: Download a file
-- `GET /del?file=<filename>`: Delete a file (if enabled)
+- `DELETE /del?file=<filename>`: Delete a file (requires `-d`, otherwise 403)
 
 ### HTTP Status Codes
 
@@ -128,8 +128,9 @@ FSrv is designed to serve both **browser users** (who see HTML pages) and **curl
 |-------------|---------|---------|
 | 200 | Success | File uploaded/downloaded/deleted/listed successfully |
 | 400 | Bad Request | Attempted to download/delete a directory |
+| 403 | Forbidden | Tried to delete while the server runs without `-d` |
 | 404 | Not Found | File does not exist |
-| 405 | Method Not Allowed | Used POST on a GET endpoint (or vice versa) |
+| 405 | Method Not Allowed | Wrong method for the endpoint; the response carries an `Allow` header, e.g. `Allow: DELETE` |
 | 409 | Conflict | Uploaded a file that already exists |
 | 413 | Request Entity Too Large | File exceeds the configured max size |
 | 500 | Internal Server Error | Server-side I/O failure |
@@ -185,8 +186,13 @@ curl -L -o 'filename' 'http://localhost:8080/download?file=filename'
 ### Via curl
 
 ```bash
-curl 'http://localhost:8080/del?file=filename'
+curl -X DELETE 'http://localhost:8080/del?file=filename'
 ```
+
+> **Breaking change:** deletion used to be `GET /del`. It is now `DELETE`, so that
+> a prefetch, a crawler or a pasted link can no longer remove a file. A plain
+> `GET /del` now returns `405` with `Allow: DELETE`. Deletion also requires the
+> server to be started with `-d`, otherwise every attempt returns `403`.
 
 ## Development
 

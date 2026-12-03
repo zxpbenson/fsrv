@@ -123,9 +123,20 @@
     </style>
     <script>
         function delFile(file) {
-            if (confirm('Are you sure you want to delete "' + file + '"?')) {
-                window.location.href = '/del?file=' + encodeURIComponent(file);
+            if (!confirm('Are you sure you want to delete "' + file + '"?')) {
+                return;
             }
+            fetch('/del?file=' + encodeURIComponent(file), { method: 'DELETE' })
+                .then(function (res) {
+                    if (res.ok) {
+                        window.location.reload();
+                    } else {
+                        alert('Delete failed (' + res.status + ')');
+                    }
+                })
+                .catch(function (err) {
+                    alert('Delete failed: ' + err);
+                });
         }
     </script>
 </head>

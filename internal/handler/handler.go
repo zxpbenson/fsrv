@@ -6,7 +6,9 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
+	"strings"
 
 	"fsrv/internal/service"
 	"fsrv/internal/util"
@@ -43,6 +45,59 @@ func New(svc *service.Service, templateFS fs.FS) (*Handler, error) {
 		svc:       svc,
 		templates: templates,
 	}, nil
+}
+
+// quoteName escapes name for use inside a quoted-string. Quotes and backslashes
+// are escaped and control characters become '_'; everything else, including
+// multi-byte UTF-8, is passed through untouched.
+func quoteName(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r < 0x20 || r == 0x7f:
+			b.WriteByte('_')
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "download"
+	}
+	return b.String()
+}
+
+// contentDisposition builds the attachment header for name.
+//
+// The plain filename parameter always carries the real name, UTF-8 bytes and
+// all, because that is the only parameter curl's -OJ (--remote-header-name)
+// reads — curl 8.4.0 ignores filename* entirely and falls back to the last URL
+// segment without it, which here would be "download". For names that are not
+// plain ASCII an RFC 5987 filename* is appended as well so conforming clients
+// get an unambiguous encoding. ASCII names produce exactly the old header.
+func contentDisposition(name string) string {
+	v := `attachment; filename="` + quoteName(name) + `"`
+
+	plain := true
+	for _, r := range name {
+		if r < 0x20 || r > 0x7e {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return v
+	}
+
+	// mime.FormatMediaType yields "attachment; filename*=utf-8''..."; reuse its
+	// percent-encoding and keep only the parameter part.
+	encoded := mime.FormatMediaType("attachment", map[string]string{"filename": name})
+	if i := strings.Index(encoded, "; "); i >= 0 {
+		v += encoded[i:]
+	}
+	return v
 }
 
 // renderTemplate renders an HTML template with the given parameters
@@ -164,11 +219,18 @@ func (h *Handler) ListFiles(w http.ResponseWriter, r *http.Request) {
 
 // DeleteFile handles file deletion
 func (h *Handler) DeleteFile(w http.ResponseWriter, r *http.Request) {
-	if !h.checkMethod(w, r, "GET") {
+	if !h.checkMethod(w, r, "DELETE") {
 		return
 	}
 
-	filename := r.URL.Query().Get("file")
+	// -d is the master switch for deletion; enforce it at the API level too,
+	// not merely by hiding the button in the UI.
+	if !h.svc.IsDeleteEnabled() {
+		h.renderInfo(w, http.StatusForbidden, "Delete is disabled. Start the server with -d to enable it.")
+		return
+	}
+
+	filename := util.SafeFileName(r.URL.Query().Get("file"))
 	if err := h.svc.DeleteFile(filename); err != nil {
 		h.renderInfo(w, statusFromError(err), err.Error())
 		return
@@ -184,7 +246,7 @@ func (h *Handler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := r.URL.Query().Get("file")
+	filename := util.SafeFileName(r.URL.Query().Get("file"))
 
 	// Open file safely using service
 	file, err := h.svc.OpenFile(filename)
@@ -201,8 +263,9 @@ func (h *Handler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Set response headers for file download
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
+	// Set response headers for file download. The advertised name is derived
+	// from the sanitised name so it always matches the file actually served.
+	w.Header().Set("Content-Disposition", contentDisposition(filename))
 	w.Header().Set("Content-Type", "application/octet-stream")
 
 	// Serve the file content

@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,10 @@ import (
 )
 
 func setupTestHandler(t testing.TB) (*Handler, string) {
+	return setupTestHandlerWithDelete(t, true)
+}
+
+func setupTestHandlerWithDelete(t testing.TB, delAble bool) (*Handler, string) {
 	// Create temporary directory for testing
 	tmpDir, err := os.MkdirTemp("", "fsrv-test-*")
 	if err != nil {
@@ -43,7 +48,7 @@ func setupTestHandler(t testing.TB) (*Handler, string) {
 
 	cfg := &config.Config{
 		Port:     "8080",
-		DelAble:  true,
+		DelAble:  delAble,
 		Hostname: "localhost",
 		Store:    tmpDir,
 		Max:      32,
@@ -299,7 +304,7 @@ func TestHandler_DeleteFile(t *testing.T) {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
-	req := httptest.NewRequest("GET", "/del?file="+filename, nil)
+	req := httptest.NewRequest("DELETE", "/del?file="+filename, nil)
 	w := httptest.NewRecorder()
 
 	h.DeleteFile(w, req)
@@ -319,11 +324,38 @@ func TestHandler_DeleteFile(t *testing.T) {
 	}
 }
 
+// TestHandler_DeleteFile_DeleteDisabled verifies that -d is enforced at the API
+// level, not merely by hiding the button in the UI.
+func TestHandler_DeleteFile_DeleteDisabled(t *testing.T) {
+	h, tmpDir := setupTestHandlerWithDelete(t, false)
+	defer cleanupTestHandler(t, tmpDir)
+
+	filename := "test.txt"
+	path := filepath.Join(tmpDir, filename)
+	if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	req := httptest.NewRequest("DELETE", "/del?file="+filename, nil)
+	w := httptest.NewRecorder()
+
+	h.DeleteFile(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("DeleteFile() status = %d, want %d", w.Code, http.StatusForbidden)
+	}
+
+	// The file must still be there.
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("File was deleted although delete is disabled: %v", err)
+	}
+}
+
 func TestHandler_DeleteFile_NotExists(t *testing.T) {
 	h, tmpDir := setupTestHandler(t)
 	defer cleanupTestHandler(t, tmpDir)
 
-	req := httptest.NewRequest("GET", "/del?file=nonexistent.txt", nil)
+	req := httptest.NewRequest("DELETE", "/del?file=nonexistent.txt", nil)
 	w := httptest.NewRecorder()
 
 	h.DeleteFile(w, req)
@@ -335,6 +367,41 @@ func TestHandler_DeleteFile_NotExists(t *testing.T) {
 	body := html.UnescapeString(w.Body.String())
 	if !strings.Contains(body, "file does not exist") {
 		t.Errorf("DeleteFile() response does not contain error message. Body: %q", body)
+	}
+}
+
+// TestHandler_DeleteFile_GetRejected verifies the old GET form is gone, so that
+// browser prefetching or a pasted link can no longer delete anything.
+func TestHandler_DeleteFile_GetRejected(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	filename := "test.txt"
+	path := filepath.Join(tmpDir, filename)
+	if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	req := httptest.NewRequest("GET", "/del?file="+filename, nil)
+	w := httptest.NewRecorder()
+
+	h.DeleteFile(w, req)
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("DeleteFile(GET) status = %d, want %d", w.Code, http.StatusMethodNotAllowed)
+	}
+
+	if allow := w.Header().Get("Allow"); allow != "DELETE" {
+		t.Errorf("DeleteFile(GET) Allow header = %q, want %q", allow, "DELETE")
+	}
+
+	body := html.UnescapeString(w.Body.String())
+	if !strings.Contains(body, "HTTP Method should be 'DELETE'") {
+		t.Errorf("DeleteFile() response does not contain error message. Body: %q", body)
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("File was deleted by a GET request: %v", err)
 	}
 }
 
@@ -352,7 +419,7 @@ func TestHandler_DeleteFile_WrongMethod(t *testing.T) {
 	}
 
 	body := html.UnescapeString(w.Body.String())
-	if !strings.Contains(body, "HTTP Method should be 'GET'") {
+	if !strings.Contains(body, "HTTP Method should be 'DELETE'") {
 		t.Errorf("DeleteFile() response does not contain error message. Body: %q", body)
 	}
 }
@@ -394,6 +461,103 @@ func TestHandler_DownloadFile(t *testing.T) {
 	body := w.Body.Bytes()
 	if !bytes.Equal(body, content) {
 		t.Error("DownloadFile() response content does not match file content")
+	}
+}
+
+// TestHandler_DownloadFile_ContentDispositionASCII pins the plain-ASCII case,
+// which must stay byte-identical to the old behaviour for curl -OJ users.
+func TestHandler_DownloadFile_ContentDispositionASCII(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	filename := "test.txt"
+	if err := os.WriteFile(filepath.Join(tmpDir, filename), []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	req := httptest.NewRequest("GET", "/download?file="+filename, nil)
+	w := httptest.NewRecorder()
+	h.DownloadFile(w, req)
+
+	cd := w.Header().Get("Content-Disposition")
+	if !strings.Contains(cd, `filename="test.txt"`) {
+		t.Errorf("Content-Disposition = %q, want it to contain filename=\"test.txt\"", cd)
+	}
+	if strings.Contains(cd, "filename*=") {
+		t.Errorf("Content-Disposition = %q, should not use RFC 5987 encoding for plain ASCII", cd)
+	}
+}
+
+// TestHandler_DownloadFile_ContentDispositionUnicode verifies both parameters
+// are emitted. The plain filename must carry the real name — curl's -OJ ignores
+// filename* and would save the file as "__.txt" without it.
+func TestHandler_DownloadFile_ContentDispositionUnicode(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	filename := "中文.txt"
+	if err := os.WriteFile(filepath.Join(tmpDir, filename), []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	req := httptest.NewRequest("GET", "/download?file="+url.QueryEscape(filename), nil)
+	w := httptest.NewRecorder()
+	h.DownloadFile(w, req)
+
+	cd := w.Header().Get("Content-Disposition")
+	if !strings.Contains(cd, "filename*=utf-8''") {
+		t.Errorf("Content-Disposition = %q, want it to contain an RFC 5987 filename*", cd)
+	}
+	// curl -OJ (verified against 8.4.0) reads only the plain filename, so it
+	// must hold the real name rather than an ASCII-substituted one.
+	if !strings.Contains(cd, `filename="`+filename+`"`) {
+		t.Errorf("Content-Disposition = %q, want plain filename to carry %q for curl -OJ", cd, filename)
+	}
+}
+
+// TestHandler_DownloadFile_ContentDispositionInjection makes sure a name with
+// quotes or control characters cannot break out of the header value.
+func TestHandler_DownloadFile_ContentDispositionInjection(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	// A base name that survives SafeFileName but contains a quote.
+	filename := `ev"il.txt`
+	if err := os.WriteFile(filepath.Join(tmpDir, filename), []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	req := httptest.NewRequest("GET", "/download?file="+url.QueryEscape(filename), nil)
+	w := httptest.NewRecorder()
+	h.DownloadFile(w, req)
+
+	cd := w.Header().Get("Content-Disposition")
+	if !strings.Contains(cd, `filename="ev\"il.txt"`) {
+		t.Errorf("Content-Disposition = %q, want the quote to be escaped", cd)
+	}
+}
+
+// TestHandler_DownloadFile_ContentDispositionSanitized ensures the name we
+// advertise matches the file we actually serve: the sanitised base name, never
+// the raw query value.
+func TestHandler_DownloadFile_ContentDispositionSanitized(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	if err := os.WriteFile(filepath.Join(tmpDir, "test.txt"), []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	req := httptest.NewRequest("GET", "/download?file="+url.QueryEscape("../test.txt"), nil)
+	w := httptest.NewRecorder()
+	h.DownloadFile(w, req)
+
+	cd := w.Header().Get("Content-Disposition")
+	if strings.Contains(cd, "..") {
+		t.Errorf("Content-Disposition = %q, must not leak the traversal path", cd)
+	}
+	if !strings.Contains(cd, `filename="test.txt"`) {
+		t.Errorf("Content-Disposition = %q, want filename=\"test.txt\"", cd)
 	}
 }
 

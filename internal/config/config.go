@@ -54,6 +54,12 @@ func Parse(args []string) (*Config, error) {
 		return nil, fmt.Errorf("failed to parse flags: %w", err)
 	}
 
+	// Max is an exponent: the limit is 1<<Max. Reject values that overflow
+	// int64 (63 and above turn negative) or that cannot express a real limit.
+	if cfg.Max < 0 || cfg.Max > 62 {
+		return nil, fmt.Errorf("invalid -m value %d: must be between 0 and 62", cfg.Max)
+	}
+
 	// Print configuration
 	fmt.Printf("Configuration:\n")
 	fmt.Printf("  Port: %s\n", cfg.Port)

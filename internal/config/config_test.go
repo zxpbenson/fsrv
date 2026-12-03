@@ -80,6 +80,26 @@ func TestParse(t *testing.T) {
 				}
 			},
 		},
+		{
+			name:    "max size upper bound",
+			args:    []string{"-m", "62"},
+			wantErr: false,
+			check: func(t *testing.T, cfg *Config) {
+				if cfg.Max != 62 {
+					t.Errorf("expected max 62, got %d", cfg.Max)
+				}
+			},
+		},
+		{
+			name:    "max size overflows int64",
+			args:    []string{"-m", "63"},
+			wantErr: true,
+		},
+		{
+			name:    "max size negative",
+			args:    []string{"-m", "-1"},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
