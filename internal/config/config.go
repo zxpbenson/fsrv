@@ -41,7 +41,7 @@ func Parse(args []string) (*Config, error) {
 
 	// Parse command line flags
 	fs.StringVar(&cfg.Port, "p", "8080", "Specify the port to listen on")
-	fs.BoolVar(&cfg.DelAble, "d", false, "Enable delete file by UI")
+	fs.BoolVar(&cfg.DelAble, "d", false, "Enable file deletion (DELETE /del); without it deletion returns 403")
 	fs.StringVar(&cfg.Store, "s", "./store", "Specify the directory to store files")
 	fs.StringVar(&cfg.Hostname, "n", hostname, "Specify the server name, default hostname")
 	fs.Int64Var(&cfg.Max, "m", 32, "Max file size to upload, power of 2 (e.g., 32 means 1<<32=4GB)")

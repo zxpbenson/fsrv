@@ -43,8 +43,8 @@ fsrv/
 │   └── fs.go                    # Embedded filesystem
 ├── Makefile
 ├── go.mod
-├── go.sum
 ├── README.md
+├── LICENSE
 └── .gitignore
 ```
 
@@ -113,6 +113,14 @@ Start server with max file size of 8GB:
 ./fsrv -m 33
 ```
 
+### Temporary directory
+
+Large multipart uploads are buffered on disk before being moved into the store.
+Because the system `/tmp` is often too small for that, FSrv creates a `tmp/`
+directory **next to the executable** at startup and points `TMPDIR` at it. The
+directory containing the binary must therefore be writable, and needs enough
+free space for the largest upload you expect.
+
 ## API Endpoints
 
 Every endpoint accepts an optional `ns` parameter; see [Namespaces](#namespaces).
@@ -130,7 +138,7 @@ FSrv is designed to serve both **browser users** (who see HTML pages) and **curl
 | Status Code | Meaning | Example |
 |-------------|---------|---------|
 | 200 | Success | File uploaded/downloaded/deleted/listed successfully |
-| 400 | Bad Request | Attempted to download/delete a directory, or a malformed `ns` |
+| 400 | Bad Request | Upload without a `file` field, download/delete of a directory, or a malformed `ns` |
 | 403 | Forbidden | Tried to delete while the server runs without `-d` |
 | 404 | Not Found | File does not exist |
 | 405 | Method Not Allowed | Wrong method for the endpoint; the response carries an `Allow` header, e.g. `Allow: DELETE` |
@@ -158,7 +166,7 @@ curl -f -o 'file.txt' 'http://localhost:8080/download?file=file.txt' || echo "Do
 ### Via Web Interface
 
 1. Open `http://localhost:8080/toUpload` in your browser
-2. Select a file and click "Upload"
+2. Select a file and click "Start Upload"
 
 ### Via curl
 
@@ -221,7 +229,7 @@ as omitting the parameter.
 Namespace names:
 
 - are lowercased, so `teamA` and `TeamA` are the same namespace
-- may contain letters, digits, `.`, `_` and `-`, up to 64 characters
+- may contain ASCII letters, digits, `.`, `_` and `-`, up to 64 characters
 - may not be `.` or `..`, contain path separators, or be a Windows device name
   such as `con` or `nul`
 - anything else is rejected with `400`, never silently redirected to `default`,
@@ -291,6 +299,12 @@ make run
 make clean
 ```
 
+> **Warning:** besides build artifacts, `make clean` runs `rm -rf store tmp` in
+> the project directory. If you started the server from the project directory
+> with the default `-s ./store`, this **deletes every uploaded file in every
+> namespace**. Back up or move `store/` first, or start the server with `-s`
+> pointing elsewhere.
+
 ### Cross Compilation
 
 ```bash
@@ -313,7 +327,7 @@ The application follows a clean architecture pattern:
 
 ## License
 
-MIT License
+MIT License. See [LICENSE](LICENSE).
 
 ## Contributing
 
