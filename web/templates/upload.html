@@ -76,6 +76,32 @@
             margin: 0 auto 20px;
         }
 
+        .ns-label {
+            display: block;
+            font-size: 13px;
+            color: #6c757d;
+            margin-bottom: 6px;
+        }
+
+        #nsInput {
+            display: block;
+            margin: 0 auto 16px;
+            padding: 6px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            font-size: 14px;
+            font-family: Consolas, Monaco, "Courier New", monospace;
+            text-align: center;
+            min-width: 200px;
+        }
+
+        code.inline {
+            display: inline;
+            border: none;
+            background: none;
+            padding: 0;
+        }
+
         input[type="submit"] {
             background-color: var(--primary-color);
             color: white;
@@ -115,15 +141,24 @@
         <h1>Upload File</h1>
         <a href="/files?ns={{.Ns}}" class="nav-link">← Back to File List</a>
 
-        <form id="uploadForm" action="/upload?ns={{.Ns}}" method="post" enctype="multipart/form-data">
+        <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data">
             <div class="upload-area">
+                <label for="nsInput" class="ns-label">Namespace</label>
+                <input type="text" id="nsInput" name="ns" value="{{.Ns}}" list="nsList"
+                       placeholder="default" autocomplete="off" spellcheck="false">
+                <datalist id="nsList">
+                    {{range .Namespaces}}<option value="{{.}}"></option>{{end}}
+                </datalist>
                 <input type="file" name="file" id="fileInput">
                 <input type="submit" value="Start Upload">
             </div>
         </form>
 
         <div class="info-box">
-            <p><strong>Namespace:</strong> {{.Ns}}</p>
+            <p><strong>Namespace:</strong> pick an existing one from the list, or type a
+            new name. Letters, digits, <code class="inline">.</code>,
+            <code class="inline">_</code> and <code class="inline">-</code> only; the name is
+            lowercased. Leave <code class="inline">default</code> for the shared area.</p>
             <p><strong>Limit:</strong> Max upload file size is {{.Param3}}.</p>
             <p><strong>CURL Upload:</strong></p>
             <code>curl -F 'file=@/path/to/file' 'http://{{.Param1}}:{{.Param2}}/upload?ns={{.Ns}}'</code>

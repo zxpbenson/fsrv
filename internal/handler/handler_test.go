@@ -49,7 +49,7 @@ func setupTestHandlerWithDelete(t testing.TB, delAble bool) (*Handler, string) {
 	templates := map[string]string{
 		"files.html":  `{{.Title}}|ns={{.Ns}}|list={{range .Namespaces}}{{.}},{{end}}`,
 		"info.html":   `{{.Title}}|ns={{.Ns}}{{range .Msgs}}{{.}}{{end}}`,
-		"upload.html": `{{.Title}}|ns={{.Ns}}`,
+		"upload.html": `{{.Title}}|ns={{.Ns}}|list={{range .Namespaces}}{{.}},{{end}}`,
 	}
 
 	for name, content := range templates {
@@ -817,6 +817,104 @@ func TestHandler_ListFiles_ExplicitNamespace(t *testing.T) {
 		if !strings.Contains(body, want+",") {
 			t.Errorf("ns=%s: selector does not include the current namespace. Body: %q", ns, body)
 		}
+	}
+}
+
+// multipartUpload builds an upload request. A non-empty formNs is sent as the
+// ns form field, the way the upload page submits it.
+func multipartUpload(t *testing.T, url, formNs, filename, content string) *http.Request {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	if formNs != "" {
+		if err := writer.WriteField("ns", formNs); err != nil {
+			t.Fatalf("Failed to write ns field: %v", err)
+		}
+	}
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatalf("Failed to create form file: %v", err)
+	}
+	part.Write([]byte(content))
+	writer.Close()
+
+	req := httptest.NewRequest("POST", url, body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	return req
+}
+
+// TestHandler_UploadFile_FormNamespace verifies the namespace chosen or typed
+// on the upload page, sent as a form field, decides where the file is stored.
+func TestHandler_UploadFile_FormNamespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	w := httptest.NewRecorder()
+	h.UploadFile(w, multipartUpload(t, "/upload", "NewTeam", "a.txt", "x"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d. Body: %q", w.Code, http.StatusOK, w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, "newteam", "a.txt")); err != nil {
+		t.Errorf("file not stored in the typed namespace: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, util.DefaultNamespace, "a.txt")); err == nil {
+		t.Error("file must not also land in the default namespace")
+	}
+}
+
+// TestHandler_UploadFile_QueryNamespaceWins verifies an explicit ?ns= keeps
+// priority over the form field, so existing URLs and scripts behave as before.
+func TestHandler_UploadFile_QueryNamespaceWins(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	w := httptest.NewRecorder()
+	h.UploadFile(w, multipartUpload(t, "/upload?ns=teama", "teamb", "a.txt", "x"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, "teama", "a.txt")); err != nil {
+		t.Errorf("file not stored in the query namespace: %v", err)
+	}
+}
+
+// TestHandler_UploadFile_InvalidFormNamespace verifies a bad typed name is
+// rejected and nothing is written, rather than falling back to default.
+func TestHandler_UploadFile_InvalidFormNamespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	w := httptest.NewRecorder()
+	h.UploadFile(w, multipartUpload(t, "/upload", "../etc", "a.txt", "x"))
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, util.DefaultNamespace, "a.txt")); err == nil {
+		t.Error("file was written to default despite an invalid namespace")
+	}
+}
+
+// TestHandler_UploadPage_ListsNamespaces verifies the upload page offers the
+// existing namespaces and pre-fills the current one.
+func TestHandler_UploadPage_ListsNamespaces(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	nsDir(t, tmpDir, "teama")
+
+	req := httptest.NewRequest("GET", "/toUpload?ns=teamA", nil)
+	w := httptest.NewRecorder()
+	h.UploadPage(w, req)
+
+	body := w.Body.String()
+	if !strings.Contains(body, "|ns=teama|") {
+		t.Errorf("upload page should pre-fill the current namespace. Body: %q", body)
+	}
+	if !strings.Contains(body, "default,") || !strings.Contains(body, "teama,") {
+		t.Errorf("upload page should list existing namespaces. Body: %q", body)
 	}
 }
 

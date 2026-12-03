@@ -166,7 +166,10 @@ curl -f -o 'file.txt' 'http://localhost:8080/download?file=file.txt' || echo "Do
 ### Via Web Interface
 
 1. Open `http://localhost:8080/toUpload` in your browser
-2. Select a file and click "Start Upload"
+2. In **Namespace**, pick an existing namespace from the suggestions or type a new
+   name (a new namespace is created on its first upload). `default` is always
+   offered and pre-filled, even when the store is empty
+3. Select a file and click "Start Upload"
 
 ### Via curl
 
@@ -226,7 +229,15 @@ In the web interface, the file list page has a namespace selector listing
 every namespace on the server, sorted by name. Opening `/` or `/files` without
 `ns` shows the first namespace in that order; this applies to the listing page
 only, and every API endpoint still treats a missing `ns` as `default`. A new
-namespace is created by uploading into it, e.g. via `/toUpload?ns=<name>` or curl.
+namespace is created by uploading into it, either by typing its name on the
+upload page or with curl.
+
+For uploads the namespace can also be sent as a form field, which is what the
+upload page does. An explicit `?ns=` in the URL takes precedence over the field:
+
+```bash
+curl -F 'ns=teamA' -F 'file=@/path/to/file' 'http://localhost:8080/upload'
+```
 
 Files are stored under `<store>/<namespace>/`. `default` is reserved: it cannot
 be claimed as a user namespace, and passing `?ns=default` explicitly is the same

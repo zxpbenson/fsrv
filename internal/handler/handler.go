@@ -178,15 +178,39 @@ func (h *Handler) UploadPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	namespaces, err := h.svc.ListNamespaces()
+	if err != nil {
+		h.renderInfoNs(w, statusFromError(err), ns, fmt.Sprintf("Failed to list namespaces: %v", err))
+		return
+	}
+
 	hostname, port, maxSize := h.svc.GetServerInfo()
 	param := &PageParam{
-		Title:  "FSrv Upload",
-		Param1: hostname,
-		Param2: port,
-		Param3: maxSize,
-		Ns:     ns,
+		Title:      "FSrv Upload",
+		Param1:     hostname,
+		Param2:     port,
+		Param3:     maxSize,
+		Ns:         ns,
+		Namespaces: namespaces,
 	}
 	h.renderTemplate(w, "upload.html", param)
+}
+
+// uploadNs resolves the namespace for an upload. An explicit ns query parameter
+// takes precedence so existing ?ns= URLs and curl commands keep working;
+// otherwise the ns field submitted by the upload page is used. The multipart
+// form must already be parsed, which r.FormFile does.
+func uploadNs(r *http.Request) (string, error) {
+	raw := r.URL.Query().Get("ns")
+	if strings.TrimSpace(raw) == "" {
+		raw = r.FormValue("ns")
+	}
+
+	ns, err := util.SafeNamespace(raw)
+	if err != nil {
+		return "", &service.ServiceError{Msg: err.Error(), Sentinel: service.ErrInvalidPath}
+	}
+	return ns, nil
 }
 
 // UploadFile handles file upload
@@ -195,17 +219,16 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ns, err := requestNs(r)
-	if err != nil {
-		h.renderInfo(w, statusFromError(err), err.Error())
-		return
-	}
-
-	// Limit file size
+	// Limit file size. This must happen before the body is parsed, since the
+	// namespace may arrive as a form field alongside the file.
 	r.Body = http.MaxBytesReader(w, r.Body, h.svc.GetMaxUploadSize())
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
+		// Best effort for the error page: the namespace may only be known from
+		// the query string at this point.
+		ns, _ := requestNs(r)
+
 		status := http.StatusBadRequest
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
@@ -216,6 +239,12 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+
+	ns, err := uploadNs(r)
+	if err != nil {
+		h.renderInfo(w, statusFromError(err), err.Error())
+		return
+	}
 
 	size, err := h.svc.UploadFile(ns, header.Filename, file)
 	if err != nil {
