@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"strings"
 
-	"fsrv/internal/service"
-	"fsrv/internal/util"
+	"github.com/zxpbenson/fsrv/internal/service"
+	"github.com/zxpbenson/fsrv/internal/util"
 )
 
 // PageParam holds parameters for HTML templates

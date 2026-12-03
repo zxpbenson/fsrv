@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"fsrv/internal/util"
+	"github.com/zxpbenson/fsrv/internal/util"
 )
 
 // Config holds the application configuration

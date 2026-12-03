@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"fsrv/internal/config"
-	"fsrv/internal/util"
+	"github.com/zxpbenson/fsrv/internal/config"
+	"github.com/zxpbenson/fsrv/internal/util"
 )
 
 // File represents a file in the store

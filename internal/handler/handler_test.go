@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"fsrv/internal/config"
-	"fsrv/internal/service"
-	"fsrv/internal/util"
+	"github.com/zxpbenson/fsrv/internal/config"
+	"github.com/zxpbenson/fsrv/internal/service"
+	"github.com/zxpbenson/fsrv/internal/util"
 )
 
 // nsDir returns the directory of a namespace inside a test store, creating it

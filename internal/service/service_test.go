@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"fsrv/internal/config"
-	"fsrv/internal/util"
+	"github.com/zxpbenson/fsrv/internal/config"
+	"github.com/zxpbenson/fsrv/internal/util"
 )
 
 // setupTestService creates a temporary directory and a service instance for testing.

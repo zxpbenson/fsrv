@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"os"
 
-	"fsrv/internal/config"
-	"fsrv/internal/handler"
-	"fsrv/internal/service"
-	"fsrv/internal/util"
-	"fsrv/web"
+	"github.com/zxpbenson/fsrv/internal/config"
+	"github.com/zxpbenson/fsrv/internal/handler"
+	"github.com/zxpbenson/fsrv/internal/service"
+	"github.com/zxpbenson/fsrv/internal/util"
+	"github.com/zxpbenson/fsrv/web"
 )
 
 func main() {
