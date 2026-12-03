@@ -55,6 +55,37 @@ func (s *Service) ensureNsDir(ns string) (dir, safeNS string, err error) {
 	return dir, safeNS, nil
 }
 
+// ListNamespaces returns the namespaces available in the store, sorted by name.
+//
+// The default namespace is always included, even before anything has been
+// uploaded to it. Only directories whose name is already in canonical form are
+// listed: a hand-made "TeamA" directory would be addressed as "teama" by every
+// other endpoint, so offering it would be misleading.
+func (s *Service) ListNamespaces() ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	entries, err := os.ReadDir(s.cfg.Store)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("failed to read store directory: %w", err)
+	}
+
+	result := []string{util.DefaultNamespace}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name, err := util.SafeNamespace(entry.Name())
+		if err != nil || name != entry.Name() || name == util.DefaultNamespace {
+			continue
+		}
+		result = append(result, name)
+	}
+
+	sort.Strings(result)
+	return result, nil
+}
+
 // ListFiles returns a list of all files in the given namespace
 func (s *Service) ListFiles(ns string) ([]File, error) {
 	s.mu.RLock()

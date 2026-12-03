@@ -222,6 +222,12 @@ curl -L -o 'file' 'http://localhost:8080/download?file=file&ns=teamA'
 curl -X DELETE 'http://localhost:8080/del?file=file&ns=teamA'
 ```
 
+In the web interface, the file list page has a namespace selector listing
+every namespace on the server, sorted by name. Opening `/` or `/files` without
+`ns` shows the first namespace in that order; this applies to the listing page
+only, and every API endpoint still treats a missing `ns` as `default`. A new
+namespace is created by uploading into it, e.g. via `/toUpload?ns=<name>` or curl.
+
 Files are stored under `<store>/<namespace>/`. `default` is reserved: it cannot
 be claimed as a user namespace, and passing `?ns=default` explicitly is the same
 as omitting the parameter.
@@ -236,8 +242,9 @@ Namespace names:
   so a typo cannot quietly write into the shared area
 
 > **Namespaces are isolation, not access control.** Anyone who can reach the port
-> can read or write any namespace by naming it. Use namespaces to stop files
-> from colliding, not to keep out users who should be denied.
+> can read or write any namespace by naming it, and the selector shows every
+> namespace name. Use namespaces to stop files from colliding, not to keep out
+> users who should be denied.
 
 ### Migrating an existing store
 

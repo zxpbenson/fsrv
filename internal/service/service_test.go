@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -109,6 +110,73 @@ func TestService_ListFiles(t *testing.T) {
 			// First file should be file1.txt (oldest)
 			t.Error("Files should be sorted by modification time (newest first)")
 		}
+	}
+}
+
+func TestService_ListNamespaces(t *testing.T) {
+	svc, tmpDir := setupTestService(t)
+	defer cleanupTestService(t, tmpDir)
+
+	// Directories in the store are namespaces; anything else is ignored.
+	for _, name := range []string{"teamb", "default", "team-a"} {
+		nsDir(t, tmpDir, name)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "stray.txt"), []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create stray file: %v", err)
+	}
+	// Not addressable as-is, so it must not be offered.
+	if err := os.Mkdir(filepath.Join(tmpDir, "Bad Name"), 0755); err != nil {
+		t.Fatalf("Failed to create invalid dir: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(tmpDir, "TeamX"), 0755); err != nil {
+		t.Fatalf("Failed to create non-canonical dir: %v", err)
+	}
+
+	got, err := svc.ListNamespaces()
+	if err != nil {
+		t.Fatalf("ListNamespaces() error = %v", err)
+	}
+
+	want := []string{"default", "team-a", "teamb"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ListNamespaces() = %v, want %v", got, want)
+	}
+}
+
+// TestService_ListNamespaces_Sorted verifies the list is purely alphabetical,
+// so a namespace sorting before "default" comes first.
+func TestService_ListNamespaces_Sorted(t *testing.T) {
+	svc, tmpDir := setupTestService(t)
+	defer cleanupTestService(t, tmpDir)
+
+	nsDir(t, tmpDir, "aaa")
+	nsDir(t, tmpDir, "zzz")
+
+	got, err := svc.ListNamespaces()
+	if err != nil {
+		t.Fatalf("ListNamespaces() error = %v", err)
+	}
+
+	want := []string{"aaa", "default", "zzz"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ListNamespaces() = %v, want %v", got, want)
+	}
+}
+
+// TestService_ListNamespaces_EmptyStore verifies the default namespace is
+// always listed, even before its directory exists.
+func TestService_ListNamespaces_EmptyStore(t *testing.T) {
+	svc, tmpDir := setupTestService(t)
+	defer cleanupTestService(t, tmpDir)
+
+	got, err := svc.ListNamespaces()
+	if err != nil {
+		t.Fatalf("ListNamespaces() error = %v", err)
+	}
+
+	want := []string{"default"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ListNamespaces() = %v, want %v", got, want)
 	}
 }
 

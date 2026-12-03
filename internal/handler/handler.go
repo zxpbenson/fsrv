@@ -8,6 +8,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/zxpbenson/fsrv/internal/service"
@@ -29,6 +30,8 @@ type PageParam struct {
 	// Ns is the canonical namespace the page was rendered for, so links and
 	// forms in the template stay inside it instead of falling back to default.
 	Ns string
+	// Namespaces lists every namespace the page may switch to, default first.
+	Namespaces []string
 }
 
 // Handler handles HTTP requests
@@ -243,6 +246,26 @@ func (h *Handler) ListFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	namespaces, err := h.svc.ListNamespaces()
+	if err != nil {
+		h.renderInfoNs(w, statusFromError(err), ns, fmt.Sprintf("Failed to list namespaces: %v", err))
+		return
+	}
+
+	// Without an explicit ns the page opens the first namespace in name order.
+	// This applies to the listing page only; every other endpoint still treats
+	// a missing ns as the default namespace.
+	if strings.TrimSpace(r.URL.Query().Get("ns")) == "" && len(namespaces) > 0 {
+		ns = namespaces[0]
+	}
+
+	// A namespace that has never received an upload has no directory yet. Show
+	// it anyway so the selector always reflects the namespace being viewed.
+	if !slices.Contains(namespaces, ns) {
+		namespaces = append(namespaces, ns)
+		slices.Sort(namespaces)
+	}
+
 	files, err := h.svc.ListFiles(ns)
 	if err != nil {
 		h.renderInfoNs(w, statusFromError(err), ns, fmt.Sprintf("Failed to list files: %v", err))
@@ -250,11 +273,12 @@ func (h *Handler) ListFiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	param := &PageParam{
-		Title:   "FSrv Files",
-		Files:   files,
-		Empty:   len(files) == 0,
-		DelAble: h.svc.IsDeleteEnabled(),
-		Ns:      ns,
+		Title:      "FSrv Files",
+		Files:      files,
+		Empty:      len(files) == 0,
+		DelAble:    h.svc.IsDeleteEnabled(),
+		Ns:         ns,
+		Namespaces: namespaces,
 	}
 	h.renderTemplate(w, "files.html", param)
 }

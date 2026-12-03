@@ -122,20 +122,13 @@
             font-size: 14px;
         }
 
-        .ns-bar input[type="text"] {
+        .ns-bar select {
             padding: 6px 10px;
             border: 1px solid var(--border-color);
             border-radius: 4px;
             font-size: 14px;
             font-family: Consolas, Monaco, "Courier New", monospace;
-        }
-
-        .btn-switch {
-            background-color: var(--primary-color);
-        }
-
-        .btn-switch:hover {
-            background-color: var(--primary-hover);
+            min-width: 160px;
         }
 
         .empty-message {
@@ -172,9 +165,13 @@
         <a href="/toUpload?ns={{.Ns}}" class="nav-link">← Go to Upload Page</a>
 
         <form class="ns-bar" action="/files" method="get">
-            <label for="nsInput">Namespace:</label>
-            <input type="text" id="nsInput" name="ns" value="{{.Ns}}">
-            <button type="submit" class="btn btn-switch">Switch</button>
+            <label for="nsSelect">Namespace:</label>
+            <select id="nsSelect" name="ns" onchange="this.form.submit()">
+                {{range .Namespaces}}
+                <option value="{{.}}"{{if eq . $.Ns}} selected{{end}}>{{.}}</option>
+                {{end}}
+            </select>
+            <noscript><button type="submit" class="btn btn-danger">Switch</button></noscript>
         </form>
 
         <table>

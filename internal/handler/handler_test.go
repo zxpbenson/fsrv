@@ -47,7 +47,7 @@ func setupTestHandlerWithDelete(t testing.TB, delAble bool) (*Handler, string) {
 	// Create test templates. info.html renders Ns so tests can assert that a
 	// response stays inside the namespace it was requested for.
 	templates := map[string]string{
-		"files.html":  `{{.Title}}|ns={{.Ns}}`,
+		"files.html":  `{{.Title}}|ns={{.Ns}}|list={{range .Namespaces}}{{.}},{{end}}`,
 		"info.html":   `{{.Title}}|ns={{.Ns}}{{range .Msgs}}{{.}}{{end}}`,
 		"upload.html": `{{.Title}}|ns={{.Ns}}`,
 	}
@@ -762,6 +762,61 @@ func TestHandler_DeleteFile_InfoKeepsNamespace(t *testing.T) {
 	}
 	if body := w.Body.String(); !strings.Contains(body, "ns=teama") {
 		t.Errorf("info page lost the namespace: %q", body)
+	}
+}
+
+// TestHandler_ListFiles_OpensFirstNamespace verifies the listing page opens
+// the first namespace in name order when no ns is given, and offers all of them.
+func TestHandler_ListFiles_OpensFirstNamespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	nsDir(t, tmpDir, "zzz")
+	nsDir(t, tmpDir, "aaa")
+
+	for _, path := range []string{"/", "/files"} {
+		req := httptest.NewRequest("GET", path, nil)
+		w := httptest.NewRecorder()
+		h.ListFiles(w, req)
+
+		body := w.Body.String()
+		if !strings.Contains(body, "|ns=aaa|") {
+			t.Errorf("%s: should open the first namespace 'aaa'. Body: %q", path, body)
+		}
+		// The test store also holds the templates dir, so assert ordering
+		// rather than an exact list: every namespace present, in name order.
+		aaa := strings.Index(body, "aaa,")
+		def := strings.Index(body, "default,")
+		zzz := strings.Index(body, "zzz,")
+		if aaa < 0 || def < 0 || zzz < 0 {
+			t.Errorf("%s: selector is missing a namespace. Body: %q", path, body)
+		} else if !(aaa < def && def < zzz) {
+			t.Errorf("%s: namespaces are not sorted by name. Body: %q", path, body)
+		}
+	}
+}
+
+// TestHandler_ListFiles_ExplicitNamespace verifies an explicit ns, including an
+// explicit default, is honoured rather than replaced by the first namespace.
+func TestHandler_ListFiles_ExplicitNamespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	nsDir(t, tmpDir, "aaa")
+
+	for ns, want := range map[string]string{"default": "default", "TeamB": "teamb"} {
+		req := httptest.NewRequest("GET", "/files?ns="+ns, nil)
+		w := httptest.NewRecorder()
+		h.ListFiles(w, req)
+
+		body := w.Body.String()
+		if !strings.Contains(body, "|ns="+want+"|") {
+			t.Errorf("ns=%s: page opened the wrong namespace. Body: %q", ns, body)
+		}
+		// A namespace without a directory yet must still appear in the selector.
+		if !strings.Contains(body, want+",") {
+			t.Errorf("ns=%s: selector does not include the current namespace. Body: %q", ns, body)
+		}
 	}
 }
 
