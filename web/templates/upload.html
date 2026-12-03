@@ -83,6 +83,16 @@
             margin-bottom: 6px;
         }
 
+        .ns-pick {
+            display: block;
+            margin: 0 auto 10px;
+            padding: 6px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            font-size: 14px;
+            min-width: 200px;
+        }
+
         #nsInput {
             display: block;
             margin: 0 auto 16px;
@@ -144,36 +154,60 @@
         <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data">
             <div class="upload-area">
                 <label for="nsInput" class="ns-label">Namespace</label>
-                <input type="text" id="nsInput" name="ns" value="{{.Ns}}" list="nsList"
-                       placeholder="default" autocomplete="off" spellcheck="false">
-                <datalist id="nsList">
-                    {{range .Namespaces}}<option value="{{.}}"></option>{{end}}
-                </datalist>
+                <select id="nsPick" class="ns-pick">
+                    <option value="">Choose existing…</option>
+                    {{range .Namespaces}}<option value="{{.}}">{{.}}</option>{{end}}
+                </select>
+                <input type="text" id="nsInput" name="ns" value="{{.Ns}}"
+                       placeholder="or type a new name" autocomplete="off" spellcheck="false">
                 <input type="file" name="file" id="fileInput">
                 <input type="submit" value="Start Upload">
             </div>
         </form>
 
         <div class="info-box">
-            <p><strong>Namespace:</strong> pick an existing one from the list, or type a
-            new name. Letters, digits, <code class="inline">.</code>,
-            <code class="inline">_</code> and <code class="inline">-</code> only; the name is
-            lowercased. Leave <code class="inline">default</code> for the shared area.</p>
+            <p><strong>Namespace:</strong> pick an existing one above, or type a new name.
+            Letters, digits, <code class="inline">.</code>, <code class="inline">_</code> and
+            <code class="inline">-</code> only; the name is lowercased. Leave
+            <code class="inline">default</code> for the shared area.</p>
             <p><strong>Limit:</strong> Max upload file size is {{.Param3}}.</p>
             <p><strong>CURL Upload:</strong></p>
-            <code>curl -F 'file=@/path/to/file' 'http://{{.Param1}}:{{.Param2}}/upload?ns={{.Ns}}'</code>
+            <code id="curlHint"></code>
         </div>
     </div>
 
     <script>
-    document.getElementById("uploadForm").onsubmit = function() {
-      var fileInput = document.getElementById("fileInput");
-      if (fileInput.files.length === 0) {
-        alert("Please select a file to upload.");
-        return false;
-      }
-      return true;
+    var UPLOAD_BASE = "http://{{.Param1}}:{{.Param2}}/upload?ns=";
+
+    function currentNs() {
+        var v = document.getElementById("nsInput").value.trim();
+        return v === "" ? "default" : v;
     }
+
+    function syncCurl() {
+        document.getElementById("curlHint").textContent =
+            "curl -F 'file=@/path/to/file' '" + UPLOAD_BASE + encodeURIComponent(currentNs()) + "'";
+    }
+
+    document.getElementById("nsPick").onchange = function () {
+        if (this.value !== "") {
+            document.getElementById("nsInput").value = this.value;
+        }
+        syncCurl();
+    };
+
+    document.getElementById("nsInput").oninput = syncCurl;
+
+    document.getElementById("uploadForm").onsubmit = function () {
+        var fileInput = document.getElementById("fileInput");
+        if (fileInput.files.length === 0) {
+            alert("Please select a file to upload.");
+            return false;
+        }
+        return true;
+    };
+
+    syncCurl();
     </script>
 </body>
 </html>
