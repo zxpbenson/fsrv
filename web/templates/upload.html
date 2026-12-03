@@ -113,9 +113,9 @@
 <body>
     <div class="container">
         <h1>Upload File</h1>
-        <a href="/files" class="nav-link">← Back to File List</a>
-        
-        <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data">
+        <a href="/files?ns={{.Ns}}" class="nav-link">← Back to File List</a>
+
+        <form id="uploadForm" action="/upload?ns={{.Ns}}" method="post" enctype="multipart/form-data">
             <div class="upload-area">
                 <input type="file" name="file" id="fileInput">
                 <input type="submit" value="Start Upload">
@@ -123,9 +123,10 @@
         </form>
 
         <div class="info-box">
+            <p><strong>Namespace:</strong> {{.Ns}}</p>
             <p><strong>Limit:</strong> Max upload file size is {{.Param3}}.</p>
             <p><strong>CURL Upload:</strong></p>
-            <code>curl -F 'file=@/path/to/file' http://{{.Param1}}:{{.Param2}}/upload</code>
+            <code>curl -F 'file=@/path/to/file' http://{{.Param1}}:{{.Param2}}/upload?ns={{.Ns}}</code>
         </div>
     </div>
 

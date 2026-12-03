@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -170,6 +171,45 @@ func TestSafeFileName(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := SafeFileName(tt.filename); got != tt.want {
 				t.Errorf("SafeFileName() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSafeNamespace(t *testing.T) {
+	tests := []struct {
+		name    string
+		ns      string
+		want    string
+		wantErr bool
+	}{
+		{name: "plain", ns: "teamA", want: "teama"},
+		{name: "empty means default", ns: "", want: DefaultNamespace},
+		{name: "only spaces means default", ns: "   ", want: DefaultNamespace},
+		{name: "reserved word lowercased", ns: "Default", want: DefaultNamespace},
+		{name: "digits and separators", ns: "team_1.a-b", want: "team_1.a-b"},
+		{name: "dot dot rejected", ns: "..", wantErr: true},
+		{name: "single dot rejected", ns: ".", wantErr: true},
+		{name: "slash rejected", ns: "a/b", wantErr: true},
+		{name: "traversal rejected", ns: "../etc", wantErr: true},
+		{name: "backslash rejected", ns: `a\b`, wantErr: true},
+		{name: "space inside rejected", ns: "a b", wantErr: true},
+		{name: "unicode rejected", ns: "团队", wantErr: true},
+		{name: "too long rejected", ns: strings.Repeat("a", 65), wantErr: true},
+		{name: "max length accepted", ns: strings.Repeat("a", 64), want: strings.Repeat("a", 64)},
+		{name: "windows device rejected", ns: "con", wantErr: true},
+		{name: "windows device uppercase rejected", ns: "NUL", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SafeNamespace(tt.ns)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("SafeNamespace(%q) error = %v, wantErr %v", tt.ns, err, tt.wantErr)
+				return
+			}
+			if !tt.wantErr && got != tt.want {
+				t.Errorf("SafeNamespace(%q) = %q, want %q", tt.ns, got, tt.want)
 			}
 		})
 	}

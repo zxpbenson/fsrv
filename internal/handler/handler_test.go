@@ -14,7 +14,18 @@ import (
 
 	"fsrv/internal/config"
 	"fsrv/internal/service"
+	"fsrv/internal/util"
 )
+
+// nsDir returns the directory of a namespace inside a test store, creating it
+// so a test can place files there directly instead of going through upload.
+func nsDir(t testing.TB, store, ns string) string {
+	dir := filepath.Join(store, ns)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("Failed to create namespace dir: %v", err)
+	}
+	return dir
+}
 
 func setupTestHandler(t testing.TB) (*Handler, string) {
 	return setupTestHandlerWithDelete(t, true)
@@ -33,11 +44,12 @@ func setupTestHandlerWithDelete(t testing.TB, delAble bool) (*Handler, string) {
 		t.Fatalf("Failed to create templates dir: %v", err)
 	}
 
-	// Create test templates
+	// Create test templates. info.html renders Ns so tests can assert that a
+	// response stays inside the namespace it was requested for.
 	templates := map[string]string{
-		"files.html":  `{{.Title}}`,
-		"info.html":   `{{.Title}}{{range .Msgs}}{{.}}{{end}}`,
-		"upload.html": `{{.Title}}`,
+		"files.html":  `{{.Title}}|ns={{.Ns}}`,
+		"info.html":   `{{.Title}}|ns={{.Ns}}{{range .Msgs}}{{.}}{{end}}`,
+		"upload.html": `{{.Title}}|ns={{.Ns}}`,
 	}
 
 	for name, content := range templates {
@@ -183,7 +195,7 @@ func TestHandler_UploadFile(t *testing.T) {
 	}
 
 	// Verify file was created
-	filePath := filepath.Join(tmpDir, "test.txt")
+	filePath := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), "test.txt")
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		t.Error("Uploaded file does not exist")
 	}
@@ -234,7 +246,7 @@ func TestHandler_ListFiles(t *testing.T) {
 	// Create test files
 	testFiles := []string{"file1.txt", "file2.txt"}
 	for _, filename := range testFiles {
-		path := filepath.Join(tmpDir, filename)
+		path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 		if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
 			t.Fatalf("Failed to create test file: %v", err)
 		}
@@ -299,7 +311,7 @@ func TestHandler_DeleteFile(t *testing.T) {
 
 	// Create test file
 	filename := "test.txt"
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 	if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
@@ -331,7 +343,7 @@ func TestHandler_DeleteFile_DeleteDisabled(t *testing.T) {
 	defer cleanupTestHandler(t, tmpDir)
 
 	filename := "test.txt"
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 	if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
@@ -377,7 +389,7 @@ func TestHandler_DeleteFile_GetRejected(t *testing.T) {
 	defer cleanupTestHandler(t, tmpDir)
 
 	filename := "test.txt"
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 	if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
@@ -430,7 +442,7 @@ func TestHandler_DownloadFile(t *testing.T) {
 
 	// Create test file
 	filename := "test.txt"
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 	content := []byte("test content")
 	if err := os.WriteFile(path, content, 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
@@ -471,7 +483,7 @@ func TestHandler_DownloadFile_ContentDispositionASCII(t *testing.T) {
 	defer cleanupTestHandler(t, tmpDir)
 
 	filename := "test.txt"
-	if err := os.WriteFile(filepath.Join(tmpDir, filename), []byte("x"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename), []byte("x"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
@@ -496,7 +508,7 @@ func TestHandler_DownloadFile_ContentDispositionUnicode(t *testing.T) {
 	defer cleanupTestHandler(t, tmpDir)
 
 	filename := "中文.txt"
-	if err := os.WriteFile(filepath.Join(tmpDir, filename), []byte("x"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename), []byte("x"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
@@ -523,7 +535,7 @@ func TestHandler_DownloadFile_ContentDispositionInjection(t *testing.T) {
 
 	// A base name that survives SafeFileName but contains a quote.
 	filename := `ev"il.txt`
-	if err := os.WriteFile(filepath.Join(tmpDir, filename), []byte("x"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename), []byte("x"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
@@ -544,7 +556,7 @@ func TestHandler_DownloadFile_ContentDispositionSanitized(t *testing.T) {
 	h, tmpDir := setupTestHandler(t)
 	defer cleanupTestHandler(t, tmpDir)
 
-	if err := os.WriteFile(filepath.Join(tmpDir, "test.txt"), []byte("x"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), "test.txt"), []byte("x"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
@@ -596,6 +608,160 @@ func TestHandler_DownloadFile_WrongMethod(t *testing.T) {
 	body := html.UnescapeString(w.Body.String())
 	if !strings.Contains(body, "HTTP Method should be 'GET'") {
 		t.Errorf("DownloadFile() response does not contain error message. Body: %q", body)
+	}
+}
+
+// TestHandler_NamespaceIsolation verifies that a file in one namespace is not
+// reachable from another, and that names are case-insensitive.
+func TestHandler_NamespaceIsolation(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	content := []byte("teamA secret")
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, "teama"), "secret.txt"), content, 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	tests := []struct {
+		name       string
+		url        string
+		wantStatus int
+	}{
+		{name: "own namespace", url: "/download?file=secret.txt&ns=teamA", wantStatus: http.StatusOK},
+		{name: "case insensitive", url: "/download?file=secret.txt&ns=TEAMA", wantStatus: http.StatusOK},
+		{name: "other namespace", url: "/download?file=secret.txt&ns=teamB", wantStatus: http.StatusNotFound},
+		{name: "default namespace", url: "/download?file=secret.txt", wantStatus: http.StatusNotFound},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", tt.url, nil)
+			w := httptest.NewRecorder()
+			h.DownloadFile(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantStatus == http.StatusOK && !bytes.Equal(w.Body.Bytes(), content) {
+				t.Errorf("body = %q, want %q", w.Body.String(), content)
+			}
+		})
+	}
+}
+
+// TestHandler_DefaultNamespace verifies that the reserved default namespace is
+// reachable both implicitly (no ns parameter) and explicitly (?ns=default),
+// which is what keeps pre-namespace curl scripts working.
+func TestHandler_DefaultNamespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	content := []byte("shared")
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), "shared.txt"), content, 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	for _, url := range []string{
+		"/download?file=shared.txt",
+		"/download?file=shared.txt&ns=",
+		"/download?file=shared.txt&ns=default",
+		"/download?file=shared.txt&ns=Default",
+	} {
+		req := httptest.NewRequest("GET", url, nil)
+		w := httptest.NewRecorder()
+		h.DownloadFile(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: status = %d, want %d", url, w.Code, http.StatusOK)
+		}
+		if !bytes.Equal(w.Body.Bytes(), content) {
+			t.Errorf("%s: body = %q, want %q", url, w.Body.String(), content)
+		}
+	}
+}
+
+// TestHandler_InvalidNamespace verifies that a bad namespace is rejected
+// outright instead of silently falling back to the shared default area.
+func TestHandler_InvalidNamespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	// A file that must remain untouched by any of the attempts below.
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), "shared.txt"), []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	bad := []string{"..", ".", "a/b", `a\b`, "a b", "团队"}
+	for _, ns := range bad {
+		t.Run(ns, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/download?file=shared.txt&ns="+url.QueryEscape(ns), nil)
+			w := httptest.NewRecorder()
+			h.DownloadFile(w, req)
+
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("ns=%q: status = %d, want %d", ns, w.Code, http.StatusBadRequest)
+			}
+		})
+	}
+}
+
+// TestHandler_DeleteFile_Namespace verifies deletion is scoped to the namespace
+// in the request rather than reaching into another one.
+func TestHandler_DeleteFile_Namespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	target := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), "shared.txt")
+	if err := os.WriteFile(target, []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	// Deleting the same name from another namespace must not touch it.
+	req := httptest.NewRequest("DELETE", "/del?file=shared.txt&ns=teamB", nil)
+	w := httptest.NewRecorder()
+	h.DeleteFile(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusNotFound)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("default-namespace file was affected by a teamB delete: %v", err)
+	}
+
+	// The rightful namespace can delete it.
+	req = httptest.NewRequest("DELETE", "/del?file=shared.txt", nil)
+	w = httptest.NewRecorder()
+	h.DeleteFile(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Error("file was not deleted from its own namespace")
+	}
+}
+
+// TestHandler_DeleteFile_InfoKeepsNamespace guards against a regression where
+// the post-delete info page rendered without Ns, so its "File List" link fell
+// back to the default namespace.
+func TestHandler_DeleteFile_InfoKeepsNamespace(t *testing.T) {
+	h, tmpDir := setupTestHandler(t)
+	defer cleanupTestHandler(t, tmpDir)
+
+	filename := "test.txt"
+	if err := os.WriteFile(filepath.Join(nsDir(t, tmpDir, "teama"), filename), []byte("x"), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+
+	req := httptest.NewRequest("DELETE", "/del?file="+filename+"&ns=teamA", nil)
+	w := httptest.NewRecorder()
+	h.DeleteFile(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	if body := w.Body.String(); !strings.Contains(body, "ns=teama") {
+		t.Errorf("info page lost the namespace: %q", body)
 	}
 }
 

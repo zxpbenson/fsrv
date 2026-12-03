@@ -8,6 +8,7 @@ A simple HTTP file server written in Go that allows you to upload, download, lis
 - 📥 Download files with a single click
 - 📋 List all files with size and modification time
 - 🗑️ Delete files (optional)
+- 🗂️ Namespaces to keep different users' files apart
 - 📊 Human-readable file sizes
 - 🔒 Safe filename handling
 - 💾 Support for large file uploads (configurable)
@@ -114,6 +115,8 @@ Start server with max file size of 8GB:
 
 ## API Endpoints
 
+Every endpoint accepts an optional `ns` parameter; see [Namespaces](#namespaces).
+
 - `GET /` or `GET /files`: List all files
 - `GET /toUpload`: Show upload page
 - `POST /upload`: Upload a file
@@ -127,7 +130,7 @@ FSrv is designed to serve both **browser users** (who see HTML pages) and **curl
 | Status Code | Meaning | Example |
 |-------------|---------|---------|
 | 200 | Success | File uploaded/downloaded/deleted/listed successfully |
-| 400 | Bad Request | Attempted to download/delete a directory |
+| 400 | Bad Request | Attempted to download/delete a directory, or a malformed `ns` |
 | 403 | Forbidden | Tried to delete while the server runs without `-d` |
 | 404 | Not Found | File does not exist |
 | 405 | Method Not Allowed | Wrong method for the endpoint; the response carries an `Allow` header, e.g. `Allow: DELETE` |
@@ -193,6 +196,52 @@ curl -X DELETE 'http://localhost:8080/del?file=filename'
 > a prefetch, a crawler or a pasted link can no longer remove a file. A plain
 > `GET /del` now returns `405` with `Allow: DELETE`. Deletion also requires the
 > server to be started with `-d`, otherwise every attempt returns `403`.
+
+## Namespaces
+
+Namespaces keep different users' files in separate directories. Every endpoint
+accepts an optional `ns` parameter; omitting it selects the default namespace.
+
+```bash
+# Default namespace (these two are equivalent, and need no changes from pre-namespace scripts)
+curl -F 'file=@/path/to/file' 'http://localhost:8080/upload'
+curl -F 'file=@/path/to/file' 'http://localhost:8080/upload?ns=default'
+
+# Someone else's namespace
+curl -F 'file=@/path/to/file' 'http://localhost:8080/upload?ns=teamA'
+curl   'http://localhost:8080/files?ns=teamA'
+curl -L -o 'file' 'http://localhost:8080/download?file=file&ns=teamA'
+curl -X DELETE 'http://localhost:8080/del?file=file&ns=teamA'
+```
+
+Files are stored under `<store>/<namespace>/`. `default` is reserved: it cannot
+be claimed as a user namespace, and passing `?ns=default` explicitly is the same
+as omitting the parameter.
+
+Namespace names:
+
+- are lowercased, so `teamA` and `TeamA` are the same namespace
+- may contain letters, digits, `.`, `_` and `-`, up to 64 characters
+- may not be `.` or `..`, contain path separators, or be a Windows device name
+  such as `con` or `nul`
+- anything else is rejected with `400`, never silently redirected to `default`,
+  so a typo cannot quietly write into the shared area
+
+> **Namespaces are isolation, not access control.** Anyone who can reach the port
+> can read or write any namespace by naming it. Use namespaces to stop files
+> from colliding, not to keep out users who should be denied.
+
+### Migrating an existing store
+
+Files written by older versions sit directly in the store root, outside any
+namespace, so they will not appear after this change. Move them in once:
+
+```bash
+cd store
+mkdir -p default
+# Move every regular file that is not a namespace directory into default/
+find . -maxdepth 1 -type f -exec mv -n {} default/ \;
+```
 
 ## Development
 

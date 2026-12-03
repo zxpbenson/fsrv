@@ -114,6 +114,30 @@
             background-color: var(--danger-hover);
         }
 
+        .ns-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+
+        .ns-bar input[type="text"] {
+            padding: 6px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            font-size: 14px;
+            font-family: Consolas, Monaco, "Courier New", monospace;
+        }
+
+        .btn-switch {
+            background-color: var(--primary-color);
+        }
+
+        .btn-switch:hover {
+            background-color: var(--primary-hover);
+        }
+
         .empty-message {
             text-align: center;
             color: #6c757d;
@@ -122,11 +146,13 @@
         }
     </style>
     <script>
+        var NS = "{{.Ns}}";
+
         function delFile(file) {
-            if (!confirm('Are you sure you want to delete "' + file + '"?')) {
+            if (!confirm('Are you sure you want to delete "' + file + '"?\nNamespace: ' + NS)) {
                 return;
             }
-            fetch('/del?file=' + encodeURIComponent(file), { method: 'DELETE' })
+            fetch('/del?file=' + encodeURIComponent(file) + '&ns=' + encodeURIComponent(NS), { method: 'DELETE' })
                 .then(function (res) {
                     if (res.ok) {
                         window.location.reload();
@@ -143,8 +169,14 @@
 <body>
     <div class="container">
         <h1>File List</h1>
-        <a href="/toUpload" class="nav-link">← Go to Upload Page</a>
-        
+        <a href="/toUpload?ns={{.Ns}}" class="nav-link">← Go to Upload Page</a>
+
+        <form class="ns-bar" action="/files" method="get">
+            <label for="nsInput">Namespace:</label>
+            <input type="text" id="nsInput" name="ns" value="{{.Ns}}">
+            <button type="submit" class="btn btn-switch">Switch</button>
+        </form>
+
         <table>
             <thead>
                 <tr>

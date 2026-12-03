@@ -33,12 +33,43 @@ func New(cfg *config.Config) *Service {
 	return &Service{cfg: cfg}
 }
 
-// ListFiles returns a list of all files in the store directory
-func (s *Service) ListFiles() ([]File, error) {
+// resolveNs validates a namespace and returns its directory plus its canonical
+// name. It does not touch the filesystem.
+func (s *Service) resolveNs(ns string) (dir, safeNS string, err error) {
+	safeNS, err = util.SafeNamespace(ns)
+	if err != nil {
+		return "", "", &ServiceError{Msg: err.Error(), Sentinel: ErrInvalidPath}
+	}
+	return filepath.Join(s.cfg.Store, safeNS), safeNS, nil
+}
+
+// ensureNsDir resolves a namespace and creates its directory if needed.
+func (s *Service) ensureNsDir(ns string) (dir, safeNS string, err error) {
+	dir, safeNS, err = s.resolveNs(ns)
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", "", fmt.Errorf("failed to create namespace directory: %w", err)
+	}
+	return dir, safeNS, nil
+}
+
+// ListFiles returns a list of all files in the given namespace
+func (s *Service) ListFiles(ns string) ([]File, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	dir, err := os.Open(s.cfg.Store)
+	dirPath, safeNS, err := s.resolveNs(ns)
+	if err != nil {
+		return nil, err
+	}
+
+	dir, err := os.Open(dirPath)
+	if os.IsNotExist(err) {
+		// Nothing has been uploaded to this namespace yet.
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to open directory: %w", err)
 	}
@@ -58,7 +89,7 @@ func (s *Service) ListFiles() ([]File, error) {
 	for _, file := range files {
 		if !file.IsDir() {
 			fileName := file.Name()
-			downloadURL := fmt.Sprintf("%s/download?file=%s", s.getURLRoot(), fileName)
+			downloadURL := fmt.Sprintf("%s/download?file=%s&ns=%s", s.getURLRoot(), fileName, safeNS)
 
 			result = append(result, File{
 				Filename:     fileName,
@@ -73,13 +104,18 @@ func (s *Service) ListFiles() ([]File, error) {
 	return result, nil
 }
 
-// UploadFile saves an uploaded file to the store directory
-func (s *Service) UploadFile(filename string, src io.Reader) (int64, error) {
+// UploadFile saves an uploaded file to the given namespace
+func (s *Service) UploadFile(ns, filename string, src io.Reader) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	dirPath, _, err := s.ensureNsDir(ns)
+	if err != nil {
+		return 0, err
+	}
+
 	safeFilename := util.SafeFileName(filename)
-	fullPath := filepath.Join(s.cfg.Store, safeFilename)
+	fullPath := filepath.Join(dirPath, safeFilename)
 
 	// Check if file already exists
 	if _, err := os.Stat(fullPath); err == nil {
@@ -103,13 +139,18 @@ func (s *Service) UploadFile(filename string, src io.Reader) (int64, error) {
 	return size, nil
 }
 
-// DeleteFile removes a file from the store directory
-func (s *Service) DeleteFile(filename string) error {
+// DeleteFile removes a file from the given namespace
+func (s *Service) DeleteFile(ns, filename string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	dirPath, _, err := s.resolveNs(ns)
+	if err != nil {
+		return err
+	}
+
 	safeFilename := util.SafeFileName(filename)
-	filePath := filepath.Join(s.cfg.Store, safeFilename)
+	filePath := filepath.Join(dirPath, safeFilename)
 
 	// Check if file exists
 	info, err := os.Stat(filePath)
@@ -146,12 +187,17 @@ func (s *Service) DeleteFile(filename string) error {
 //
 // This design minimizes lock contention by only holding the lock during the Open operation,
 // avoiding blocking other operations (like Upload/Delete) during long downloads.
-func (s *Service) OpenFile(filename string) (*os.File, error) {
+func (s *Service) OpenFile(ns, filename string) (*os.File, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	dirPath, _, err := s.resolveNs(ns)
+	if err != nil {
+		return nil, err
+	}
+
 	safeFilename := util.SafeFileName(filename)
-	filePath := filepath.Join(s.cfg.Store, safeFilename)
+	filePath := filepath.Join(dirPath, safeFilename)
 
 	// Check if file exists
 	info, err := os.Stat(filePath)

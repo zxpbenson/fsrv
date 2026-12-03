@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fsrv/internal/config"
+	"fsrv/internal/util"
 )
 
 // setupTestService creates a temporary directory and a service instance for testing.
@@ -41,6 +42,16 @@ func cleanupTestService(t testing.TB, tmpDir string) {
 	}
 }
 
+// nsDir returns the store directory of a namespace, creating it so a test can
+// place files there directly instead of going through UploadFile.
+func nsDir(t testing.TB, store, ns string) string {
+	dir := filepath.Join(store, ns)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("Failed to create namespace dir: %v", err)
+	}
+	return dir
+}
+
 func TestNew(t *testing.T) {
 	cfg := &config.Config{
 		Port:     "8080",
@@ -66,8 +77,9 @@ func TestService_ListFiles(t *testing.T) {
 
 	// Create test files
 	testFiles := []string{"file1.txt", "file2.txt", "file3.txt"}
+	dir := nsDir(t, tmpDir, util.DefaultNamespace)
 	for _, filename := range testFiles {
-		path := filepath.Join(tmpDir, filename)
+		path := filepath.Join(dir, filename)
 		if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
 			t.Fatalf("Failed to create test file: %v", err)
 		}
@@ -76,12 +88,12 @@ func TestService_ListFiles(t *testing.T) {
 	}
 
 	// Create a subdirectory (should be ignored)
-	subDir := filepath.Join(tmpDir, "subdir")
+	subDir := filepath.Join(dir, "subdir")
 	if err := os.Mkdir(subDir, 0755); err != nil {
 		t.Fatalf("Failed to create subdirectory: %v", err)
 	}
 
-	files, err := svc.ListFiles()
+	files, err := svc.ListFiles(util.DefaultNamespace)
 	if err != nil {
 		t.Errorf("ListFiles() error = %v", err)
 		return
@@ -104,7 +116,8 @@ func TestService_ListFiles_Empty(t *testing.T) {
 	svc, tmpDir := setupTestService(t)
 	defer cleanupTestService(t, tmpDir)
 
-	files, err := svc.ListFiles()
+	// No namespace directory exists yet: an unknown namespace is simply empty.
+	files, err := svc.ListFiles(util.DefaultNamespace)
 	if err != nil {
 		t.Errorf("ListFiles() error = %v", err)
 		return
@@ -123,7 +136,7 @@ func TestService_UploadFile(t *testing.T) {
 	content := []byte("test content")
 	reader := bytes.NewReader(content)
 
-	size, err := svc.UploadFile(filename, reader)
+	size, err := svc.UploadFile(util.DefaultNamespace, filename, reader)
 	if err != nil {
 		t.Errorf("UploadFile() error = %v", err)
 		return
@@ -134,7 +147,7 @@ func TestService_UploadFile(t *testing.T) {
 	}
 
 	// Verify file exists
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(tmpDir, util.DefaultNamespace, filename)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		t.Error("Uploaded file does not exist")
 	}
@@ -155,13 +168,13 @@ func TestService_UploadFile_AlreadyExists(t *testing.T) {
 	defer cleanupTestService(t, tmpDir)
 
 	filename := "test.txt"
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 	if err := os.WriteFile(path, []byte("existing"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
 	reader := bytes.NewReader([]byte("new content"))
-	_, err := svc.UploadFile(filename, reader)
+	_, err := svc.UploadFile(util.DefaultNamespace, filename, reader)
 	if err == nil {
 		t.Error("UploadFile() should return error when file already exists")
 	}
@@ -179,13 +192,13 @@ func TestService_UploadFile_PathTraversal(t *testing.T) {
 	content := []byte("test content")
 	reader := bytes.NewReader(content)
 
-	_, err := svc.UploadFile(filename, reader)
+	_, err := svc.UploadFile(util.DefaultNamespace, filename, reader)
 	if err != nil {
 		t.Errorf("UploadFile() error = %v", err)
 	}
 
-	// Verify file was saved in the correct directory (not parent)
-	path := filepath.Join(tmpDir, "test.txt")
+	// Verify file was saved in the namespace directory (not parent)
+	path := filepath.Join(tmpDir, util.DefaultNamespace, "test.txt")
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		t.Error("File was not saved in the correct directory")
 	}
@@ -196,12 +209,12 @@ func TestService_DeleteFile(t *testing.T) {
 	defer cleanupTestService(t, tmpDir)
 
 	filename := "test.txt"
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 	if err := os.WriteFile(path, []byte("test content"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
-	err := svc.DeleteFile(filename)
+	err := svc.DeleteFile(util.DefaultNamespace, filename)
 	if err != nil {
 		t.Errorf("DeleteFile() error = %v", err)
 		return
@@ -217,7 +230,7 @@ func TestService_DeleteFile_NotExists(t *testing.T) {
 	svc, tmpDir := setupTestService(t)
 	defer cleanupTestService(t, tmpDir)
 
-	err := svc.DeleteFile("nonexistent.txt")
+	err := svc.DeleteFile(util.DefaultNamespace, "nonexistent.txt")
 	if err == nil {
 		t.Error("DeleteFile() should return error when file does not exist")
 	}
@@ -232,12 +245,12 @@ func TestService_DeleteFile_Directory(t *testing.T) {
 
 	// Create a directory
 	dirname := "testdir"
-	path := filepath.Join(tmpDir, dirname)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), dirname)
 	if err := os.Mkdir(path, 0755); err != nil {
 		t.Fatalf("Failed to create test directory: %v", err)
 	}
 
-	err := svc.DeleteFile(dirname)
+	err := svc.DeleteFile(util.DefaultNamespace, dirname)
 	if err == nil {
 		t.Error("DeleteFile() should return error when trying to delete a directory")
 	}
@@ -252,12 +265,12 @@ func TestService_OpenFile(t *testing.T) {
 
 	filename := "test.txt"
 	content := []byte("test content")
-	path := filepath.Join(tmpDir, filename)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), filename)
 	if err := os.WriteFile(path, content, 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
-	file, err := svc.OpenFile(filename)
+	file, err := svc.OpenFile(util.DefaultNamespace, filename)
 	if err != nil {
 		t.Errorf("OpenFile() error = %v", err)
 		return
@@ -279,7 +292,7 @@ func TestService_OpenFile_NotExists(t *testing.T) {
 	svc, tmpDir := setupTestService(t)
 	defer cleanupTestService(t, tmpDir)
 
-	_, err := svc.OpenFile("nonexistent.txt")
+	_, err := svc.OpenFile(util.DefaultNamespace, "nonexistent.txt")
 	if err == nil {
 		t.Error("OpenFile() should return error when file does not exist")
 	}
@@ -293,12 +306,12 @@ func TestService_OpenFile_Directory(t *testing.T) {
 	defer cleanupTestService(t, tmpDir)
 
 	dirname := "testdir"
-	path := filepath.Join(tmpDir, dirname)
+	path := filepath.Join(nsDir(t, tmpDir, util.DefaultNamespace), dirname)
 	if err := os.Mkdir(path, 0755); err != nil {
 		t.Fatalf("Failed to create test directory: %v", err)
 	}
 
-	_, err := svc.OpenFile(dirname)
+	_, err := svc.OpenFile(util.DefaultNamespace, dirname)
 	if err == nil {
 		t.Error("OpenFile() should return error when path is a directory")
 	}
@@ -421,8 +434,9 @@ func BenchmarkService_ListFiles(b *testing.B) {
 	defer cleanupTestService(b, tmpDir)
 
 	// Create test files
+	dir := nsDir(b, tmpDir, util.DefaultNamespace)
 	for i := 0; i < 100; i++ {
-		filename := filepath.Join(tmpDir, "file"+string(rune(i))+".txt")
+		filename := filepath.Join(dir, "file"+string(rune(i))+".txt")
 		if err := os.WriteFile(filename, []byte("test content"), 0644); err != nil {
 			b.Fatalf("Failed to create test file: %v", err)
 		}
@@ -430,7 +444,7 @@ func BenchmarkService_ListFiles(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		svc.ListFiles()
+		svc.ListFiles(util.DefaultNamespace)
 	}
 }
 
@@ -441,12 +455,14 @@ func BenchmarkService_UploadFile(b *testing.B) {
 
 	content := bytes.Repeat([]byte("test"), 1024*1024) // 4MB
 
+	dir := nsDir(b, tmpDir, util.DefaultNamespace)
+
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		filename := "test.txt"
 		reader := bytes.NewReader(content)
-		svc.UploadFile(filename, reader)
-		os.Remove(filepath.Join(tmpDir, filename))
+		svc.UploadFile(util.DefaultNamespace, filename, reader)
+		os.Remove(filepath.Join(dir, filename))
 	}
 }
 
@@ -470,11 +486,14 @@ func ExampleService_ListFiles() {
 	svc := New(cfg)
 
 	// Create a dummy file for listing
-	if err := os.WriteFile(filepath.Join(tmpDir, "example.txt"), []byte("content"), 0644); err != nil {
+	if err := os.MkdirAll(filepath.Join(tmpDir, util.DefaultNamespace), 0755); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, util.DefaultNamespace, "example.txt"), []byte("content"), 0644); err != nil {
 		panic(err)
 	}
 
-	files, err := svc.ListFiles()
+	files, err := svc.ListFiles(util.DefaultNamespace)
 	if err != nil {
 		panic(err)
 	}
@@ -506,7 +525,7 @@ func ExampleService_UploadFile() {
 	content := []byte("Hello, World!")
 	reader := bytes.NewReader(content)
 
-	size, err := svc.UploadFile("hello.txt", reader)
+	size, err := svc.UploadFile(util.DefaultNamespace, "hello.txt", reader)
 	if err != nil {
 		panic(err)
 	}

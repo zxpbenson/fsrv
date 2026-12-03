@@ -26,6 +26,9 @@ type PageParam struct {
 	Files   []service.File
 	Empty   bool
 	DelAble bool
+	// Ns is the canonical namespace the page was rendered for, so links and
+	// forms in the template stay inside it instead of falling back to default.
+	Ns string
 }
 
 // Handler handles HTTP requests
@@ -110,12 +113,30 @@ func (h *Handler) renderTemplate(w http.ResponseWriter, name string, param *Page
 
 // renderInfo renders an info page with the given HTTP status code and messages
 func (h *Handler) renderInfo(w http.ResponseWriter, statusCode int, msgs ...string) {
+	h.renderInfoNs(w, statusCode, "", msgs...)
+}
+
+// renderInfoNs is renderInfo for a request that belongs to a namespace, so the
+// page's navigation stays inside it.
+func (h *Handler) renderInfoNs(w http.ResponseWriter, statusCode int, ns string, msgs ...string) {
 	w.WriteHeader(statusCode)
 	param := &PageParam{
 		Title: "FSrv Info",
 		Msgs:  msgs,
+		Ns:    ns,
 	}
 	h.renderTemplate(w, "info.html", param)
+}
+
+// requestNs returns the canonical namespace for the request. An absent or blank
+// ns parameter selects the default namespace, which is why a client that has
+// never heard of namespaces keeps working unchanged.
+func requestNs(r *http.Request) (string, error) {
+	ns, err := util.SafeNamespace(r.URL.Query().Get("ns"))
+	if err != nil {
+		return "", &service.ServiceError{Msg: err.Error(), Sentinel: service.ErrInvalidPath}
+	}
+	return ns, nil
 }
 
 // checkMethod checks if the request method matches the expected method
@@ -148,12 +169,19 @@ func (h *Handler) UploadPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ns, err := requestNs(r)
+	if err != nil {
+		h.renderInfo(w, statusFromError(err), err.Error())
+		return
+	}
+
 	hostname, port, maxSize := h.svc.GetServerInfo()
 	param := &PageParam{
 		Title:  "FSrv Upload",
 		Param1: hostname,
 		Param2: port,
 		Param3: maxSize,
+		Ns:     ns,
 	}
 	h.renderTemplate(w, "upload.html", param)
 }
@@ -161,6 +189,12 @@ func (h *Handler) UploadPage(w http.ResponseWriter, r *http.Request) {
 // UploadFile handles file upload
 func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	if !h.checkMethod(w, r, "POST") {
+		return
+	}
+
+	ns, err := requestNs(r)
+	if err != nil {
+		h.renderInfo(w, statusFromError(err), err.Error())
 		return
 	}
 
@@ -174,23 +208,24 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &maxBytesErr) {
 			status = http.StatusRequestEntityTooLarge
 		}
-		h.renderInfo(w, status, "No file selected for upload or file is too large")
+		h.renderInfoNs(w, status, ns, "No file selected for upload or file is too large")
 		log.Printf("Failed to upload file: %v", err)
 		return
 	}
 	defer file.Close()
 
-	size, err := h.svc.UploadFile(header.Filename, file)
+	size, err := h.svc.UploadFile(ns, header.Filename, file)
 	if err != nil {
-		h.renderInfo(w, statusFromError(err), "File upload failed!", err.Error())
+		h.renderInfoNs(w, statusFromError(err), ns, "File upload failed!", err.Error())
 		log.Printf("Failed to upload file: %v", err)
 		return
 	}
 
 	humanSize := util.HumanReadableSize(size)
 	currentTime := service.GetCurrentTime()
-	h.renderInfo(w, http.StatusOK,
+	h.renderInfoNs(w, http.StatusOK, ns,
 		"Uploaded file successfully!",
+		fmt.Sprintf("Namespace: %s", ns),
 		fmt.Sprintf("Uploaded file: %s", header.Filename),
 		fmt.Sprintf("Size: %s", humanSize),
 		fmt.Sprintf("Time: %s", currentTime))
@@ -202,9 +237,15 @@ func (h *Handler) ListFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	files, err := h.svc.ListFiles()
+	ns, err := requestNs(r)
 	if err != nil {
-		h.renderInfo(w, statusFromError(err), fmt.Sprintf("Failed to list files: %v", err))
+		h.renderInfo(w, statusFromError(err), err.Error())
+		return
+	}
+
+	files, err := h.svc.ListFiles(ns)
+	if err != nil {
+		h.renderInfoNs(w, statusFromError(err), ns, fmt.Sprintf("Failed to list files: %v", err))
 		return
 	}
 
@@ -213,6 +254,7 @@ func (h *Handler) ListFiles(w http.ResponseWriter, r *http.Request) {
 		Files:   files,
 		Empty:   len(files) == 0,
 		DelAble: h.svc.IsDeleteEnabled(),
+		Ns:      ns,
 	}
 	h.renderTemplate(w, "files.html", param)
 }
@@ -230,14 +272,20 @@ func (h *Handler) DeleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := util.SafeFileName(r.URL.Query().Get("file"))
-	if err := h.svc.DeleteFile(filename); err != nil {
+	ns, err := requestNs(r)
+	if err != nil {
 		h.renderInfo(w, statusFromError(err), err.Error())
 		return
 	}
 
-	log.Printf("Deleted file successfully: %s", filename)
-	h.renderInfo(w, http.StatusOK, fmt.Sprintf("Deleted file successfully: '%s'", filename))
+	filename := util.SafeFileName(r.URL.Query().Get("file"))
+	if err := h.svc.DeleteFile(ns, filename); err != nil {
+		h.renderInfoNs(w, statusFromError(err), ns, err.Error())
+		return
+	}
+
+	log.Printf("Deleted file successfully: %s/%s", ns, filename)
+	h.renderInfoNs(w, http.StatusOK, ns, fmt.Sprintf("Deleted file successfully: '%s' (namespace: %s)", filename, ns))
 }
 
 // DownloadFile handles file download
@@ -246,12 +294,18 @@ func (h *Handler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ns, err := requestNs(r)
+	if err != nil {
+		h.renderInfo(w, statusFromError(err), err.Error())
+		return
+	}
+
 	filename := util.SafeFileName(r.URL.Query().Get("file"))
 
 	// Open file safely using service
-	file, err := h.svc.OpenFile(filename)
+	file, err := h.svc.OpenFile(ns, filename)
 	if err != nil {
-		h.renderInfo(w, statusFromError(err), err.Error())
+		h.renderInfoNs(w, statusFromError(err), ns, err.Error())
 		return
 	}
 	defer file.Close()
@@ -259,7 +313,7 @@ func (h *Handler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 	// Get file info for ServeContent
 	fileInfo, err := file.Stat()
 	if err != nil {
-		h.renderInfo(w, http.StatusInternalServerError, "Failed to get file info: "+err.Error())
+		h.renderInfoNs(w, http.StatusInternalServerError, ns, "Failed to get file info: "+err.Error())
 		return
 	}
 
